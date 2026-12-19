@@ -18,3 +18,10 @@ class DeviceCreate(BaseModel):
     device_type: str = Field(..., description="Type of the device")
     location: str = Field(..., description="Location of the device")
     operating_system: str = Field(..., description="Operating system of the device")
+class DeviceUpdate(BaseModel):
+    name: str = Field(..., description="Name of the device")
+    ip_address: IPvAnyAddress = Field(..., description="IP address of the device")
+    device_type: str = Field(..., description="Type of the device")
+    location: str = Field(..., description="Location of the device")
+    operating_system: str = Field(..., description="Operating system of the device")
+    
