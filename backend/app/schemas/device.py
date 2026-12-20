@@ -24,4 +24,12 @@ class DeviceUpdate(BaseModel):
     device_type: str = Field(..., description="Type of the device")
     location: str = Field(..., description="Location of the device")
     operating_system: str = Field(..., description="Operating system of the device")
+class DevicePatch(BaseModel):
+    """Request payload for partially updating an existing device."""
+
+    name: str | None = Field(default=None, description="Name of the device")
+    ip_address: IPvAnyAddress | None = Field(default=None, description="IP address of the device")
+    device_type: str | None = Field(default=None, description="Type of the device")
+    location: str | None = Field(default=None, description="Location of the device")
+    operating_system: str | None = Field(default=None, description="Operating system of the device")
     
