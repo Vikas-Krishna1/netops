@@ -2,5 +2,12 @@ from app.models.base import Base
 from app.models.device import Device
 from app.models.location import Location
 from app.models.network_interface import NetworkInterface
+from app.models.ping_measurement import PingMeasurement
+from app.models.device_current_status import DeviceCurrentStatus
 
-__all__ = ["Base", "Location", "Device", "NetworkInterface"]
+__all__ = ["Base", 
+           "Location",
+           "Device", 
+           "NetworkInterface", 
+           "PingMeasurement",
+           "DeviceCurrentStatus"]
