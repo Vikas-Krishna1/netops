@@ -47,7 +47,8 @@ class Incident(Base):
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     devices = relationship(
-        "Device",
-        secondary=incident_devices,
-        lazy="selectin",
-    )
+    "Device",
+    secondary=incident_devices,
+    back_populates="incidents",
+    lazy="selectin",
+)

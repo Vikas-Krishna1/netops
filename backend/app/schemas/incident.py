@@ -55,6 +55,7 @@ class IncidentDevicesAttach(BaseModel):
     device_ids: list[int] = Field(..., min_length=1)
 
 
+
 class IncidentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -66,3 +67,16 @@ class IncidentResponse(BaseModel):
     recovered_at: datetime | None = None
     resolved_at: datetime | None = None
     device_ids: list[int] = Field(default_factory=list)
+
+    @classmethod
+    def from_incident(cls, incident):
+        return cls(
+            id=incident.id,
+            incident_type=incident.incident_type,
+            severity=incident.severity,
+            status=incident.status,
+            first_detected=incident.first_detected,
+            recovered_at=incident.recovered_at,
+            resolved_at=incident.resolved_at,
+            device_ids=[device.id for device in incident.devices],
+        )

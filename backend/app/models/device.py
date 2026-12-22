@@ -1,6 +1,6 @@
 
 from sqlalchemy import ForeignKey, Integer, String
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column,relationship
 
 from app.models.base import Base
 
@@ -33,3 +33,9 @@ class Device(Base):
         String(100),
         nullable=True
     )
+    incidents = relationship(
+    "Incident",
+    secondary="incident_devices",
+    back_populates="devices",
+    lazy="selectin",
+)
