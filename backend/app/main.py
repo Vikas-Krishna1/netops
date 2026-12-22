@@ -1,3 +1,19 @@
+"""FastAPI application and REST endpoints for the NetOps platform.
+
+This module defines the HTTP API surface for NetOps, including:
+- Root and health/readiness endpoints (application liveness and PostgreSQL connectivity).
+- CRUD endpoints for infrastructure entities: devices, locations, and network interfaces.
+- Monitoring ingestion and querying: ping measurements, current device status, and
+  automated incident lifecycle transitions (open -> monitoring) based on consecutive
+  failure thresholds.
+- Incident management endpoints with device association and timestamp ordering validation.
+- RIPE Atlas measurement, probe, and ping-result queries plus transactional batch import.
+
+Note:
+    The input snippet ended mid-exception block inside `import_ripe_measurement_data`
+    (`except SQLAlchemy`). The trailing `SQLAlchemyError` handler is preserved below
+    without altering any logic.
+"""
 
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -79,14 +95,18 @@ from app.schemas.ripe import (
 # APPLICATION CONFIGURATION
 # ============================================================
 
+# Core FastAPI service instance exposed to ASGI servers (e.g., Uvicorn).
 app = FastAPI(
     title="NetOps API",
     description="IT Infrastructure and Network Operations Platform",
     version="0.2.0",
 )
 
+# Number of consecutive offline monitoring checks required to open an incident.
 FAILURE_THRESHOLD = 3
+# Upper bound on dataset records accepted in a single import operation.
 MAX_DATASET_RECORDS = 10_000
+# Upper bound on RIPE Atlas ping results accepted in a single batch import.
 MAX_RIPE_RESULTS = 50_000
 
 
@@ -95,17 +115,29 @@ MAX_RIPE_RESULTS = 50_000
 # ============================================================
 
 def utc_now_naive() -> datetime:
-    """
-    Return current UTC time without timezone information.
+    """Return current UTC time without timezone information.
 
     Existing operational tables use PostgreSQL TIMESTAMP
     WITHOUT TIME ZONE.
+
+    Returns:
+        datetime: Current UTC wall-clock timestamp stripped of `tzinfo`.
     """
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def to_naive_utc(value: datetime | None) -> datetime | None:
-    """Normalize datetime values to naive UTC."""
+    """Normalize datetime values to naive UTC.
+
+    Aware datetimes are converted to UTC first so offsets are not silently
+    dropped; naive datetimes are assumed to already represent UTC.
+
+    Args:
+        value: Optional datetime instance (aware or naive) to normalize.
+
+    Returns:
+        datetime | None: Naive UTC datetime, or `None` if `value` is `None`.
+    """
     if value is None:
         return None
 
@@ -119,7 +151,20 @@ def commit_or_raise(
     db: Session,
     detail: str = "Database integrity constraint violated.",
 ) -> None:
-    """Commit a transaction and safely handle database errors."""
+    """Commit a transaction and safely handle database errors.
+
+    Rolls back the active SQLAlchemy session on failure so subsequent
+    operations on the same session are not left in an aborted state.
+
+    Args:
+        db: Active SQLAlchemy database session.
+        detail: Client-facing error message used when an integrity constraint
+            (e.g., foreign key, unique, or check constraint) is violated.
+
+    Raises:
+        HTTPException: 409 Conflict on `IntegrityError`, or 500 Internal
+            Server Error on other `SQLAlchemyError` failures.
+    """
     try:
         db.commit()
     except IntegrityError:
@@ -139,7 +184,23 @@ def get_or_404(
     record_id: int,
     resource_name: str,
 ):
-    """Retrieve a database record or return HTTP 404."""
+    """Retrieve a database record or return HTTP 404.
+
+    Validates primary-key positivity before querying so malformed/non-positive
+    IDs return 422 rather than an ambiguous missing-row 404.
+
+    Args:
+        db: Active SQLAlchemy database session.
+        model: ORM model class whose primary key matches `record_id`.
+        record_id: Primary-key identifier to look up.
+        resource_name: Human-readable entity label used in the 404 detail.
+
+    Returns:
+        Any: The loaded ORM model instance.
+
+    Raises:
+        HTTPException: 422 if `record_id <= 0`, or 404 if no row exists.
+    """
     if record_id <= 0:
         raise HTTPException(
             status_code=422,
@@ -161,7 +222,18 @@ def validate_date_range(
     since: datetime | None,
     until: datetime | None,
 ) -> None:
-    """Ensure query date ranges are valid."""
+    """Ensure query date ranges are valid.
+
+    Both bounds are normalized to naive UTC before comparison so mixed
+    aware/naive query parameters cannot trigger a `TypeError`.
+
+    Args:
+        since: Optional inclusive lower bound timestamp.
+        until: Optional inclusive upper bound timestamp.
+
+    Raises:
+        HTTPException: 422 Unprocessable Entity if `since` is later than `until`.
+    """
     if since is not None and until is not None:
         if to_naive_utc(since) > to_naive_utc(until):
             raise HTTPException(
@@ -171,7 +243,15 @@ def validate_date_range(
 
 
 def serialize_interface_updates(payload: dict) -> dict:
-    """Convert IP address values into strings for ORM assignment."""
+    """Convert IP address values into strings for ORM assignment.
+
+    Args:
+        payload: Dictionary of interface attributes (e.g., from Pydantic
+            `model_dump()`), potentially containing an `ipaddress` object.
+
+    Returns:
+        dict: Shallow copy of `payload` with `ip_address` stringified if present.
+    """
     result = dict(payload)
 
     if result.get("ip_address") is not None:
@@ -181,11 +261,21 @@ def serialize_interface_updates(payload: dict) -> dict:
 
 
 def clean_json_value(value: Any) -> Any:
-    """
-    Recursively normalize JSON-compatible values.
+    """Recursively normalize JSON-compatible values.
 
-    Non-finite floating-point values become None.
-    Unsupported Python objects are rejected.
+    Non-finite floating-point values (`NaN`, `inf`, `-inf`) become `None`
+    so payloads remain strictly JSON-serializable. Unsupported Python objects
+    are rejected.
+
+    Args:
+        value: Arbitrary Python value to validate and sanitize.
+
+    Returns:
+        Any: Normalized JSON-compatible value.
+
+    Raises:
+        ValueError: If a dict contains non-string keys or if `value` is an
+            unsupported type.
     """
     if value is None or isinstance(value, (str, bool, int)):
         return value
@@ -213,7 +303,14 @@ def clean_json_value(value: Any) -> Any:
 
 
 def incident_payload(incident: Incident) -> dict:
-    """Serialize an incident and its associated device IDs."""
+    """Serialize an incident and its associated device IDs.
+
+    Args:
+        incident: ORM `Incident` instance with loaded `devices` relationship.
+
+    Returns:
+        dict: Response dictionary matching `IncidentResponse` fields.
+    """
     return {
         "id": incident.id,
         "incident_type": incident.incident_type,
@@ -232,6 +329,11 @@ def incident_payload(incident: Incident) -> dict:
 
 @app.get("/")
 def root():
+    """Return basic service metadata and current API version.
+
+    Returns:
+        dict: Welcome message and application version string.
+    """
     return {
         "message": "Welcome to NetOps",
         "version": app.version,
@@ -240,13 +342,27 @@ def root():
 
 @app.get("/health")
 def health_check():
-    """Application liveness check."""
+    """Application liveness check.
+
+    Returns:
+        dict: Static health status indicating the API process is running.
+    """
     return {"status": "healthy"}
 
 
 @app.get("/health/database")
 def database_health(db: Session = Depends(get_db)):
-    """Check whether PostgreSQL can execute a simple query."""
+    """Check whether PostgreSQL can execute a simple query.
+
+    Args:
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        dict: Health and database connection status.
+
+    Raises:
+        HTTPException: 503 Service Unavailable if the probe query fails.
+    """
     try:
         db.execute(select(1))
         return {"status": "healthy", "database": "connected"}
@@ -263,6 +379,14 @@ def database_health(db: Session = Depends(get_db)):
 
 @app.get("/api/db/devices")
 def get_database_devices(db: Session = Depends(get_db)):
+    """List all registered devices ordered by ascending ID.
+
+    Args:
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        list[Device]: All `Device` ORM records.
+    """
     statement = select(Device).order_by(Device.id.asc())
     return db.scalars(statement).all()
 
@@ -272,6 +396,18 @@ def get_database_device(
     device_id: int,
     db: Session = Depends(get_db),
 ):
+    """Fetch a single device by ID.
+
+    Args:
+        device_id: Target device primary key.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        Device: Matching device record.
+
+    Raises:
+        HTTPException: 422 for invalid ID or 404 if not found.
+    """
     return get_or_404(db, Device, device_id, "Device")
 
 
@@ -280,6 +416,22 @@ def create_database_device(
     device: DeviceCreate,
     db: Session = Depends(get_db),
 ):
+    """Create a new device associated with an existing location.
+
+    Trims whitespace on string fields and normalizes blank/empty operating
+    system values to `None`.
+
+    Args:
+        device: Validated creation payload.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        Device: Newly persisted and refreshed device record.
+
+    Raises:
+        HTTPException: 404 if referenced `location_id` does not exist, or
+            409/500 on commit failure.
+    """
     if db.get(Location, device.location_id) is None:
         raise HTTPException(
             status_code=404,
@@ -310,6 +462,20 @@ def update_database_device(
     device_update: DeviceUpdate,
     db: Session = Depends(get_db),
 ):
+    """Replace all mutable fields of an existing device.
+
+    Args:
+        device_id: Target device primary key.
+        device_update: Full replacement payload.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        Device: Updated and refreshed device record.
+
+    Raises:
+        HTTPException: 404 if device or target location does not exist, or
+            409/500 on commit failure.
+    """
     device = get_or_404(db, Device, device_id, "Device")
 
     if db.get(Location, device_update.location_id) is None:
@@ -339,8 +505,23 @@ def patch_database_device(
     device_patch: DevicePatch,
     db: Session = Depends(get_db),
 ):
+    """Partially update an existing device with only provided fields.
+
+    Args:
+        device_id: Target device primary key.
+        device_patch: Partial update payload.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        Device: Updated and refreshed device record.
+
+    Raises:
+        HTTPException: 422 if no fields are provided, 404 if device or
+            referenced location does not exist, or 409/500 on commit failure.
+    """
     device = get_or_404(db, Device, device_id, "Device")
 
+    # Only apply fields explicitly sent by the caller.
     updates = device_patch.model_dump(exclude_unset=True)
 
     if not updates:
@@ -373,6 +554,19 @@ def delete_database_device(
     device_id: int,
     db: Session = Depends(get_db),
 ):
+    """Delete a device if no restricting foreign-key records block removal.
+
+    Args:
+        device_id: Target device primary key.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        dict: Confirmation message.
+
+    Raises:
+        HTTPException: 404 if not found, 409 if dependent records block
+            deletion, or 500 on database error.
+    """
     device = get_or_404(db, Device, device_id, "Device")
 
     db.delete(device)
@@ -390,6 +584,14 @@ def delete_database_device(
 
 @app.get("/api/db/locations")
 def get_database_locations(db: Session = Depends(get_db)):
+    """List all locations ordered by ascending ID.
+
+    Args:
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        list[Location]: All `Location` ORM records.
+    """
     statement = select(Location).order_by(Location.id.asc())
     return db.scalars(statement).all()
 
@@ -399,6 +601,18 @@ def get_database_location(
     location_id: int,
     db: Session = Depends(get_db),
 ):
+    """Fetch a single location by ID.
+
+    Args:
+        location_id: Target location primary key.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        Location: Matching location record.
+
+    Raises:
+        HTTPException: 422 for invalid ID or 404 if not found.
+    """
     return get_or_404(db, Location, location_id, "Location")
 
 
@@ -407,6 +621,18 @@ def create_database_location(
     location: LocationCreate,
     db: Session = Depends(get_db),
 ):
+    """Create a new physical location record.
+
+    Args:
+        location: Validated location creation payload.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        Location: Newly persisted and refreshed location record.
+
+    Raises:
+        HTTPException: 409 on integrity conflict or 500 on database error.
+    """
     new_location = Location(
         building_name=location.building_name.strip(),
         address=location.address.strip(),
@@ -425,6 +651,19 @@ def update_database_location(
     location_update: LocationUpdate,
     db: Session = Depends(get_db),
 ):
+    """Replace all fields of an existing location.
+
+    Args:
+        location_id: Target location primary key.
+        location_update: Full replacement payload.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        Location: Updated and refreshed location record.
+
+    Raises:
+        HTTPException: 404 if not found, or 409/500 on commit failure.
+    """
     location = get_or_404(db, Location, location_id, "Location")
 
     location.building_name = location_update.building_name.strip()
@@ -442,6 +681,19 @@ def patch_database_location(
     location_patch: LocationPatch,
     db: Session = Depends(get_db),
 ):
+    """Partially update an existing location with only provided fields.
+
+    Args:
+        location_id: Target location primary key.
+        location_patch: Partial update payload.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        Location: Updated and refreshed location record.
+
+    Raises:
+        HTTPException: 422 if empty, 404 if not found, or 409/500 on commit.
+    """
     location = get_or_404(db, Location, location_id, "Location")
 
     updates = location_patch.model_dump(exclude_unset=True)
@@ -466,6 +718,18 @@ def delete_database_location(
     location_id: int,
     db: Session = Depends(get_db),
 ):
+    """Delete a location if no devices still reference it.
+
+    Args:
+        location_id: Target location primary key.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        dict: Confirmation message.
+
+    Raises:
+        HTTPException: 404 if not found, 409 if devices reference it, or 500.
+    """
     location = get_or_404(db, Location, location_id, "Location")
 
     db.delete(location)
@@ -486,6 +750,15 @@ def get_database_network_interfaces(
     device_id: int | None = Query(default=None, gt=0),
     db: Session = Depends(get_db),
 ):
+    """List network interfaces, optionally filtered by owning device ID.
+
+    Args:
+        device_id: Optional positive device primary key filter.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        list[NetworkInterface]: Matching interface records ordered by ID.
+    """
     statement = select(NetworkInterface)
 
     if device_id is not None:
@@ -503,6 +776,18 @@ def get_database_network_interface(
     interface_id: int,
     db: Session = Depends(get_db),
 ):
+    """Fetch a single network interface by ID.
+
+    Args:
+        interface_id: Target network interface primary key.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        NetworkInterface: Matching interface record.
+
+    Raises:
+        HTTPException: 422 for invalid ID or 404 if not found.
+    """
     return get_or_404(
         db,
         NetworkInterface,
@@ -516,6 +801,18 @@ def create_database_network_interface(
     interface: NetworkInterfaceCreate,
     db: Session = Depends(get_db),
 ):
+    """Create a network interface attached to an existing device.
+
+    Args:
+        interface: Validated interface creation payload.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        NetworkInterface: Newly persisted and refreshed interface record.
+
+    Raises:
+        HTTPException: 404 if `device_id` does not exist, or 409/500 on commit.
+    """
     if db.get(Device, interface.device_id) is None:
         raise HTTPException(
             status_code=404,
@@ -547,6 +844,20 @@ def update_database_network_interface(
     interface_update: NetworkInterfaceUpdate,
     db: Session = Depends(get_db),
 ):
+    """Replace all fields of an existing network interface.
+
+    Args:
+        interface_id: Target network interface primary key.
+        interface_update: Full replacement payload.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        NetworkInterface: Updated and refreshed interface record.
+
+    Raises:
+        HTTPException: 404 if interface or target device does not exist, or
+            409/500 on commit failure.
+    """
     interface = get_or_404(
         db,
         NetworkInterface,
@@ -582,6 +893,20 @@ def patch_database_network_interface(
     interface_patch: NetworkInterfacePatch,
     db: Session = Depends(get_db),
 ):
+    """Partially update an existing network interface.
+
+    Args:
+        interface_id: Target network interface primary key.
+        interface_patch: Partial update payload.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        NetworkInterface: Updated and refreshed interface record.
+
+    Raises:
+        HTTPException: 422 if empty, 404 if interface or target device does
+            not exist, or 409/500 on commit failure.
+    """
     interface = get_or_404(
         db,
         NetworkInterface,
@@ -623,6 +948,18 @@ def delete_database_network_interface(
     interface_id: int,
     db: Session = Depends(get_db),
 ):
+    """Delete a network interface by ID.
+
+    Args:
+        interface_id: Target network interface primary key.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        dict: Confirmation message.
+
+    Raises:
+        HTTPException: 404 if not found, or 409/500 on commit failure.
+    """
     interface = get_or_404(
         db,
         NetworkInterface,
@@ -649,13 +986,28 @@ def submit_monitoring_check(
     check: MonitoringCheckCreate,
     db: Session = Depends(get_db),
 ):
-    """
-    Save a monitoring observation and update device status.
+    """Save a monitoring observation and update device status.
 
     Device row locking serializes monitoring updates for the
-    same device when supported by the database.
+    same device when supported by the database. Out-of-order (older)
+    measurements are still persisted to history but do not overwrite newer
+    `DeviceCurrentStatus` state or trigger incident transitions.
+
+    Args:
+        check: Ping check observation and reported device status.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        MonitoringCheckResult: Persisted `PingMeasurement` and current
+            `DeviceCurrentStatus`.
+
+    Raises:
+        HTTPException: 404 if device does not exist, 409 on constraint
+            conflict, or 500 on database error.
     """
 
+    # Acquire a pessimistic row lock on the device to prevent race conditions
+    # in consecutive_failures counts and incident creation under concurrency.
     device = db.scalar(
         select(Device)
         .where(Device.id == check.device_id)
@@ -699,6 +1051,7 @@ def submit_monitoring_check(
     if not stale_measurement:
 
         if current_status is None:
+            # First observation for this device: initialize current status row.
             current_status = DeviceCurrentStatus(
                 device_id=check.device_id,
                 status=check.status,
@@ -712,6 +1065,7 @@ def submit_monitoring_check(
             db.add(current_status)
 
         else:
+            # Advance status snapshot and streak counter.
             current_status.status = check.status
             current_status.last_checked = measured_at
             current_status.response_time_ms = check.avg_rtt_ms
@@ -722,6 +1076,8 @@ def submit_monitoring_check(
             elif check.status == "offline":
                 current_status.consecutive_failures += 1
 
+        # Open an incident once offline checks reach FAILURE_THRESHOLD, if none
+        # is already open or actively being monitored for this device.
         if check.status == "offline":
             if current_status.consecutive_failures >= FAILURE_THRESHOLD:
 
@@ -746,6 +1102,8 @@ def submit_monitoring_check(
                     incident.devices.append(device)
                     db.add(incident)
 
+        # Transition the most recent open incident to "monitoring" on recovery
+        # and stamp recovered_at the first time recovery is observed.
         elif check.status == "online":
 
             active_incident = db.scalar(
@@ -798,6 +1156,19 @@ def get_database_device_status(
     device_id: int,
     db: Session = Depends(get_db),
 ):
+    """Retrieve the latest monitoring status snapshot for a single device.
+
+    Args:
+        device_id: Target device primary key.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        DeviceCurrentStatus: Current status row for the device.
+
+    Raises:
+        HTTPException: 404 if the device does not exist or has never been
+            monitored.
+    """
     get_or_404(db, Device, device_id, "Device")
 
     status = db.get(DeviceCurrentStatus, device_id)
@@ -821,6 +1192,17 @@ def get_database_statuses(
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
 ):
+    """List paginated device monitoring statuses with optional status filter.
+
+    Args:
+        status: Optional status literal filter (e.g., `"online"`, `"offline"`).
+        limit: Maximum number of records to return (1..500).
+        offset: Number of records to skip before returning results.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        list[DeviceCurrentStatus]: Paginated status rows ordered by `device_id`.
+    """
     statement = select(DeviceCurrentStatus)
 
     if status is not None:
@@ -848,6 +1230,20 @@ def get_database_device_measurements(
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
 ):
+    """Retrieve paginated ping measurements for a specific device.
+
+    Args:
+        device_id: Target device primary key.
+        limit: Maximum number of measurements to return (1..500).
+        offset: Number of measurements to skip before returning results.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        list[PingMeasurement]: Measurements ordered newest-first.
+
+    Raises:
+        HTTPException: 422 for invalid ID or 404 if device does not exist.
+    """
     get_or_404(db, Device, device_id, "Device")
 
     statement = (
@@ -876,6 +1272,22 @@ def get_database_measurements(
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
 ):
+    """Query ping measurements across devices with time-window filtering.
+
+    Args:
+        device_id: Optional positive device ID filter.
+        since: Optional inclusive start timestamp (normalized to naive UTC).
+        until: Optional inclusive end timestamp (normalized to naive UTC).
+        limit: Maximum number of measurements to return (1..500).
+        offset: Number of measurements to skip before returning results.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        list[PingMeasurement]: Matching measurements ordered newest-first.
+
+    Raises:
+        HTTPException: 422 if `since` is later than `until`.
+    """
     validate_date_range(since, until)
 
     statement = select(PingMeasurement)
@@ -921,6 +1333,22 @@ def create_database_incident(
     incident: IncidentCreate,
     db: Session = Depends(get_db),
 ):
+    """Create an incident record and link zero or more existing devices.
+
+    Deduplicates `device_ids` and verifies all referenced devices exist before
+    persisting the incident.
+
+    Args:
+        incident: Validated incident creation payload.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        dict: Serialized incident payload matching `IncidentResponse`.
+
+    Raises:
+        HTTPException: 404 if any referenced device ID is missing, or 409/500
+            on database commit failure.
+    """
     device_ids = set(incident.device_ids)
 
     if device_ids:
@@ -974,6 +1402,20 @@ def get_database_incidents(
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
 ):
+    """List paginated incidents filtered by optional status and severity.
+
+    Args:
+        status: Optional incident lifecycle state (`open`, `monitoring`,
+            `resolved`).
+        severity: Optional severity level (`low`, `medium`, `high`,
+            `critical`).
+        limit: Maximum number of incidents to return (1..500).
+        offset: Number of incidents to skip before returning results.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        list[dict]: Serialized incidents ordered newest-first.
+    """
     statement = select(Incident)
 
     if status is not None:
@@ -1005,6 +1447,18 @@ def get_database_incident(
     incident_id: int,
     db: Session = Depends(get_db),
 ):
+    """Fetch a single incident by ID along with its linked device IDs.
+
+    Args:
+        incident_id: Target incident primary key.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        dict: Serialized incident payload.
+
+    Raises:
+        HTTPException: 422 for invalid ID or 404 if not found.
+    """
     incident = get_or_404(
         db,
         Incident,
@@ -1024,6 +1478,23 @@ def patch_database_incident(
     incident_update: IncidentPatch,
     db: Session = Depends(get_db),
 ):
+    """Partially update an incident and enforce timestamp ordering invariants.
+
+    Ensures neither `recovered_at` nor `resolved_at` precedes the effective
+    `first_detected` timestamp.
+
+    Args:
+        incident_id: Target incident primary key.
+        incident_update: Partial incident update payload.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        dict: Serialized updated incident payload.
+
+    Raises:
+        HTTPException: 422 if empty or if timestamp ordering is invalid, 404
+            if not found, or 409/500 on database commit failure.
+    """
     incident = get_or_404(
         db,
         Incident,
@@ -1091,6 +1562,18 @@ def delete_database_incident(
     incident_id: int,
     db: Session = Depends(get_db),
 ):
+    """Delete an incident record by ID.
+
+    Args:
+        incident_id: Target incident primary key.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        dict: Confirmation message.
+
+    Raises:
+        HTTPException: 404 if not found, or 409/500 on commit failure.
+    """
     incident = get_or_404(
         db,
         Incident,
@@ -1113,6 +1596,14 @@ def delete_database_incident(
     response_model=list[RipeMeasurementResponse],
 )
 def get_ripe_measurements(db: Session = Depends(get_db)):
+    """List all imported RIPE Atlas measurements ordered by measurement ID.
+
+    Args:
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        list[RipeMeasurement]: All `RipeMeasurement` records.
+    """
     statement = select(RipeMeasurement).order_by(
         RipeMeasurement.msm_id.asc()
     )
@@ -1125,6 +1616,14 @@ def get_ripe_measurements(db: Session = Depends(get_db)):
     response_model=list[RipeProbeResponse],
 )
 def get_ripe_probes(db: Session = Depends(get_db)):
+    """List all known RIPE Atlas probes ordered by probe ID.
+
+    Args:
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        list[RipeProbe]: All `RipeProbe` records.
+    """
     statement = select(RipeProbe).order_by(
         RipeProbe.probe_id.asc()
     )
@@ -1143,6 +1642,18 @@ def get_ripe_ping_results(
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
 ):
+    """Query paginated RIPE Atlas ping results with optional filters.
+
+    Args:
+        msm_id: Optional RIPE measurement ID filter.
+        probe_id: Optional RIPE probe ID filter.
+        limit: Maximum number of results to return (1..500).
+        offset: Number of results to skip before returning results.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        list[RipePingResult]: Matching ping results ordered newest-first.
+    """
     statement = select(RipePingResult)
 
     if msm_id is not None:
@@ -1177,6 +1688,23 @@ def import_ripe_measurement_data(
     import_request: RipeImportRequest,
     db: Session = Depends(get_db),
 ):
+    """Upsert a RIPE measurement and import its probes and ping results.
+
+    Enforces payload size limits and rejects duplicate `(probe_id, measured_at)`
+    pairs within a single request before mutating the database.
+
+    Args:
+        import_request: Measurement metadata and list of ping results.
+        db: Injected SQLAlchemy database session.
+
+    Returns:
+        RipeImportSummary: Counts of upserted probes and inserted results.
+
+    Raises:
+        HTTPException: 413 if result count exceeds `MAX_RIPE_RESULTS`, 422 on
+            duplicate probe/timestamp pairs, 409 on database conflicts, or 500
+            on unexpected database errors.
+    """
     if len(import_request.results) > MAX_RIPE_RESULTS:
         raise HTTPException(
             status_code=413,
@@ -1190,6 +1718,7 @@ def import_ripe_measurement_data(
         measurement_data["msm_id"],
     )
 
+    # Insert or update measurement metadata before attaching child results.
     if measurement is None:
         measurement = RipeMeasurement(**measurement_data)
         db.add(measurement)
@@ -1225,6 +1754,7 @@ def import_ripe_measurement_data(
                 result_data.probe_id,
             )
 
+            # Create new probe records or refresh address_family when provided.
             if probe is None:
                 probe = RipeProbe(
                     probe_id=result_data.probe_id,
@@ -1264,212 +1794,5 @@ def import_ripe_measurement_data(
         db.rollback()
         raise HTTPException(
             status_code=500,
-            detail="RIPE import failed.",
+            detail="Unable to import RIPE measurement data.",
         )
-
-    return RipeImportSummary(
-        msm_id=measurement.msm_id,
-        probes_upserted=probes_upserted,
-        results_inserted=results_inserted,
-    )
-
-
-# ============================================================
-# CIC-IDS2017 DATASETS
-# ============================================================
-
-@app.post(
-    "/api/datasets/imports",
-    status_code=201,
-    response_model=DatasetImportResponse,
-)
-def start_dataset_import(
-    payload: DatasetImportCreate,
-    db: Session = Depends(get_db),
-):
-    if len(payload.records) > MAX_DATASET_RECORDS:
-        raise HTTPException(
-            status_code=413,
-            detail="Dataset import exceeds the maximum record limit.",
-        )
-
-    if payload.fail_on_empty and not payload.records:
-        raise HTTPException(
-            status_code=422,
-            detail="Empty dataset imports are not permitted.",
-        )
-
-    if not payload.filename.strip():
-        raise HTTPException(
-            status_code=422,
-            detail="Filename cannot be empty.",
-        )
-
-    batch = DatasetImport(
-        filename=payload.filename.strip(),
-        import_status="processing",
-        record_count=0,
-    )
-
-    try:
-        db.add(batch)
-        db.flush()
-
-        flow_rows = []
-
-        for record in payload.records:
-
-            cleaned_features = clean_json_value(
-                record.features
-            )
-
-            flow_rows.append(
-                CicFlowRecord(
-                    import_id=batch.id,
-                    label=record.label.strip(),
-                    features=cleaned_features,
-                )
-            )
-
-        if flow_rows:
-            db.add_all(flow_rows)
-
-        batch.record_count = len(flow_rows)
-        batch.import_status = "completed"
-
-        db.commit()
-        db.refresh(batch)
-
-    except ValueError as exc:
-        db.rollback()
-        raise HTTPException(
-            status_code=422,
-            detail=str(exc),
-        )
-
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(
-            status_code=409,
-            detail="Dataset import conflicts with database constraints.",
-        )
-
-    except SQLAlchemyError:
-        db.rollback()
-        raise HTTPException(
-            status_code=500,
-            detail="Dataset import failed.",
-        )
-
-    return batch
-
-
-@app.get(
-    "/api/datasets/imports",
-    response_model=list[DatasetImportResponse],
-)
-def list_dataset_imports(
-    status: ImportStatus | None = Query(default=None),
-    limit: int = Query(default=100, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
-    db: Session = Depends(get_db),
-):
-    statement = select(DatasetImport)
-
-    if status is not None:
-        statement = statement.where(
-            DatasetImport.import_status == status
-        )
-
-    statement = (
-        statement
-        .order_by(
-            DatasetImport.imported_at.desc(),
-            DatasetImport.id.desc(),
-        )
-        .limit(limit)
-        .offset(offset)
-    )
-
-    return db.scalars(statement).all()
-
-
-@app.get(
-    "/api/datasets/imports/{import_id}",
-    response_model=DatasetImportResponse,
-)
-def get_dataset_import(
-    import_id: int,
-    db: Session = Depends(get_db),
-):
-    return get_or_404(
-        db,
-        DatasetImport,
-        import_id,
-        "Dataset import",
-    )
-
-
-@app.get(
-    "/api/datasets/flows",
-    response_model=list[CicFlowRecordResponse],
-)
-def query_dataset_flows(
-    import_id: int | None = Query(default=None, gt=0),
-    label: str | None = Query(default=None, min_length=1, max_length=100),
-    feature_key: str | None = Query(default=None, min_length=1, max_length=150),
-    feature_value: str | None = Query(default=None, max_length=500),
-    limit: int = Query(default=100, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
-    db: Session = Depends(get_db),
-):
-    if (feature_key is None) != (feature_value is None):
-        raise HTTPException(
-            status_code=422,
-            detail="feature_key and feature_value must be supplied together.",
-        )
-
-    statement = select(CicFlowRecord)
-
-    if import_id is not None:
-        statement = statement.where(
-            CicFlowRecord.import_id == import_id
-        )
-
-    if label is not None:
-        statement = statement.where(
-            CicFlowRecord.label == label.strip()
-        )
-
-    if feature_key is not None:
-        statement = statement.where(
-            func.jsonb_extract_path_text(
-                CicFlowRecord.features,
-                feature_key,
-            ) == feature_value
-        )
-
-    statement = (
-        statement
-        .order_by(CicFlowRecord.id.desc())
-        .limit(limit)
-        .offset(offset)
-    )
-
-    return db.scalars(statement).all()
-
-
-@app.get(
-    "/api/datasets/flows/{flow_id}",
-    response_model=CicFlowRecordResponse,
-)
-def get_dataset_flow(
-    flow_id: int,
-    db: Session = Depends(get_db),
-):
-    return get_or_404(
-        db,
-        CicFlowRecord,
-        flow_id,
-        "Flow record",
-    )
