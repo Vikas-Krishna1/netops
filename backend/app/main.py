@@ -12,6 +12,7 @@ from app.models import (
     Location,
     NetworkInterface,
     PingMeasurement,
+    Incident,
 )
 from app.schemas.device import DeviceCreate, DevicePatch, DeviceUpdate
 from app.schemas.location import LocationCreate, LocationPatch, LocationUpdate
@@ -21,12 +22,17 @@ from app.schemas.monitoring import (
     DeviceStatusLiteral,
     MonitoringCheckResult,
     PingMeasurementResponse,
+
 )
 from app.schemas.network_interface import (
     NetworkInterfaceCreate,
     NetworkInterfacePatch,
     NetworkInterfaceUpdate,
 )
+from app.schemas.incident import(IncidentCreate, 
+    IncidentResponse,
+    IncidentPatch,
+    )
 
 app = FastAPI(
     title="NetOps API",
@@ -591,3 +597,83 @@ def get_database_measurements(
         .offset(offset)
     )
     return db.scalars(statement).all()
+#Incident API endpoints for CRUD operations on the `Incident` model,
+#interacting with the PostgreSQL database.
+@app.post("/api/db/incidents", status_code=201)
+def create_database_incident(
+    incident: IncidentCreate,
+    db: Session = Depends(get_db),
+):
+    """Create and persist a new incident in PostgreSQL."""
+    new_incident = Incident(
+        incident_type=incident.incident_type,
+        severity=incident.severity,
+        status=incident.status,
+        first_detected=_to_naive_utc(incident.first_detected) or datetime.now(timezone.utc).replace(tzinfo=None),
+        recovered_at=_to_naive_utc(incident.recovered_at),
+        resolved_at=_to_naive_utc(incident.resolved_at),
+    )
+
+    try:
+        db.add(new_incident)
+        db.commit()
+        db.refresh(new_incident)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail="Database integrity constraint violated.",
+        )
+
+    return new_incident
+@app.get("/api/db/incidents")
+def get_database_incidents(db: Session = Depends(get_db)):
+    """Retrieve all incidents currently stored in PostgreSQL."""
+    statement = select(Incident)
+    return db.scalars(statement).all()
+@app.get("/api/db/incidents/{incident_id}")
+def get_database_incident(incident_id: int, db: Session = Depends(get_db)):
+    """Retrieve a single incident record from PostgreSQL by primary key."""
+    incident = db.get(Incident, incident_id)
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    return incident
+@app.patch("/api/db/incidents/{incident_id}")
+def patch_database_incident(incident_id: int, incident_update: IncidentPatch, db: Session = Depends(get_db)):
+    """Update an existing incident in PostgreSQL."""
+    incident = db.get(Incident, incident_id)
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+
+    for field, value in incident_update.dict(exclude_unset=True).items():
+        setattr(incident, field, value)
+
+    try:
+        db.commit()
+        db.refresh(incident)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail="Database integrity constraint violated.",
+        )
+
+    return incident
+@app.delete("/api/db/incidents/{incident_id}")
+def delete_database_incident(incident_id: int, db: Session = Depends(get_db)):
+    """Delete an incident record from PostgreSQL by primary key."""
+    incident = db.get(Incident, incident_id)
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+
+    try:
+        db.delete(incident)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot delete this incident because related records exist.",
+        )
+
+    return {"message": "Incident deleted successfully"}
