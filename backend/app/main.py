@@ -13,6 +13,10 @@ from app.models import (
     NetworkInterface,
     PingMeasurement,
     Incident,
+    RipeMeasurement,
+    RipeProbe,
+    RipePingResult,
+
 )
 from app.schemas.device import DeviceCreate, DevicePatch, DeviceUpdate
 from app.schemas.location import LocationCreate, LocationPatch, LocationUpdate
@@ -33,6 +37,15 @@ from app.schemas.incident import(IncidentCreate,
     IncidentResponse,
     IncidentPatch,
     )
+from app.schemas.ripe import (
+    RipeMeasurementResponse,
+    RipeMeasurementImport,
+    RipeProbeResponse,
+    RipeImportRequest,
+    RipePingResultResponse,
+    RipePingResultImport,
+    RipeImportSummary,
+)
 
 app = FastAPI(
     title="NetOps API",
@@ -677,3 +690,83 @@ def delete_database_incident(incident_id: int, db: Session = Depends(get_db)):
         )
 
     return {"message": "Incident deleted successfully"}
+##Ripe API endpoints for importing and querying RIPE Atlas measurement data.
+# RIPE API endpoints for importing and querying RIPE Atlas measurement data.
+@app.get("/api/ripe/measurements", response_model=list[RipeMeasurementResponse])
+def get_ripe_measurements(db: Session = Depends(get_db)):
+    """Retrieve all RIPE measurements currently stored in PostgreSQL."""
+    statement = select(RipeMeasurement).order_by(RipeMeasurement.msm_id.asc())
+    return db.scalars(statement).all()
+
+
+@app.get("/api/ripe/probes", response_model=list[RipeProbeResponse])
+def get_ripe_probes(db: Session = Depends(get_db)):
+    """Retrieve all RIPE probes currently stored in PostgreSQL."""
+    statement = select(RipeProbe).order_by(RipeProbe.probe_id.asc())
+    return db.scalars(statement).all()
+
+
+@app.get("/api/ripe/ping_results", response_model=list[RipePingResultResponse])
+def get_ripe_ping_results(db: Session = Depends(get_db)):
+    """Retrieve all RIPE ping results currently stored in PostgreSQL."""
+    statement = select(RipePingResult).order_by(
+        RipePingResult.measured_at.desc(),
+        RipePingResult.id.desc(),
+    )
+    return db.scalars(statement).all()
+
+
+@app.post("/api/ripe/import", status_code=201, response_model=RipeImportSummary)
+def import_ripe_measurement_data(
+    import_request: RipeImportRequest,
+    db: Session = Depends(get_db),
+):
+    """Import RIPE measurement data into PostgreSQL."""
+    # Upsert the measurement
+    measurement_data = import_request.measurement.model_dump()
+    measurement = db.get(RipeMeasurement, measurement_data["msm_id"])
+    if measurement is None:
+        measurement = RipeMeasurement(**measurement_data)
+        db.add(measurement)
+    else:
+        for field, value in measurement_data.items():
+            setattr(measurement, field, value)
+
+    # Upsert probes and insert ping results
+    probes_upserted = 0
+    results_inserted = 0
+
+    for result_data in import_request.results:
+        probe = db.get(RipeProbe, result_data.probe_id)
+        if probe is None:
+            probe = RipeProbe(
+                probe_id=result_data.probe_id,
+                address_family=result_data.address_family,
+            )
+            db.add(probe)
+            probes_upserted += 1
+        elif result_data.address_family is not None:
+            probe.address_family = result_data.address_family
+
+        result = RipePingResult(
+            **result_data.model_dump(exclude={"address_family"}),
+        )
+        result.measurement = measurement
+        result.probe = probe
+        db.add(result)
+        results_inserted += 1
+
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail="Database integrity constraint violated.",
+        )
+
+    return RipeImportSummary(
+        msm_id=measurement.msm_id,
+        probes_upserted=probes_upserted,
+        results_inserted=results_inserted,
+    )

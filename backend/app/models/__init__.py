@@ -5,11 +5,17 @@ from app.models.network_interface import NetworkInterface
 from app.models.ping_measurement import PingMeasurement
 from app.models.device_current_status import DeviceCurrentStatus
 from app.models.incident import Incident
+from app.models.ripe import RipeMeasurement, RipeProbe, RipePingResult
 
-__all__ = ["Base", 
+__all__ = [
+           "Base", 
            "Location",
            "Device", 
            "NetworkInterface", 
            "PingMeasurement",
            "DeviceCurrentStatus"
-           "Incident",]
+           "Incident",
+           "RipeMeasurement"
+           "RipeProbe"
+           "RipePingResult"
+           ]
