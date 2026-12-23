@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, Numeric, String
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, Numeric, String,Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
@@ -33,6 +33,10 @@ class RipeProbe(Base):
 
 class RipePingResult(Base):
     __tablename__ = "ripe_ping_results"
+    __table_args__ = (
+    Index("idx_ripe_results_measurement_time", "msm_id", "measured_at"),
+    Index("idx_ripe_results_probe_time", "probe_id", "measured_at"),
+)
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     msm_id: Mapped[int] = mapped_column(

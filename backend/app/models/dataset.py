@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String, func,Index
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -9,6 +9,8 @@ from app.models.base import Base
 
 class DatasetImport(Base):
     __tablename__ = "dataset_imports"
+   
+  
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -38,6 +40,10 @@ class DatasetImport(Base):
 
 class CicFlowRecord(Base):
     __tablename__ = "cic_flow_records"
+    __table_args__ = (
+        Index("idx_cic_flow_import", "import_id"),
+        Index("idx_cic_flow_label", "label"),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     import_id: Mapped[int] = mapped_column(

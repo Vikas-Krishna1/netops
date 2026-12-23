@@ -20,12 +20,12 @@ from decimal import Decimal
 from ipaddress import ip_address
 from math import isfinite
 from typing import Any
-
+from fastapi import Request
 from fastapi import Depends, FastAPI, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
-
+from slowapi import Limiter
 from app.core.database import get_db
 
 from app.models import (
@@ -89,7 +89,18 @@ from app.schemas.ripe import (
     RipePingResultResponse,
     RipeProbeResponse,
 )
+from app.core.exceptions import (
+    register_exception_handlers
+)
+from fastapi.responses import JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
+from app.core.middleware import register_security_middleware
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.middleware import SlowAPIMiddleware
 
+from app.core.rate_limiter import limiter
+from app.api.auth import router as auth_router
 
 # ============================================================
 # APPLICATION CONFIGURATION
@@ -100,6 +111,38 @@ app = FastAPI(
     title="NetOps API",
     description="IT Infrastructure and Network Operations Platform",
     version="0.2.0",
+)
+register_exception_handlers(app)
+register_security_middleware(app)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+    ],
+    allow_credentials=True,
+    allow_methods=[
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE",
+    ],
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+    ],
+)
+app.state.limiter = limiter
+app.state.limiter = limiter
+app.add_exception_handler(
+    RateLimitExceeded,
+    _rate_limit_exceeded_handler
+)
+app.add_middleware(SlowAPIMiddleware)
+app.include_router(
+    auth_router,
+    prefix="/api/auth",
+    tags=["Authentication"],
 )
 
 # Number of consecutive offline monitoring checks required to open an incident.
@@ -1684,7 +1727,9 @@ def get_ripe_ping_results(
     status_code=201,
     response_model=RipeImportSummary,
 )
+@limiter.limit("5/minute")
 def import_ripe_measurement_data(
+    request: Request,
     import_request: RipeImportRequest,
     db: Session = Depends(get_db),
 ):

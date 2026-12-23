@@ -1,12 +1,12 @@
-
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-DATABASE_URL = "postgresql+psycopg://vikaskrishna@localhost:5432/netops"
+from app.core.config import settings
 
 engine = create_engine(
-    DATABASE_URL,
-    echo=True
+    settings.DATABASE_URL,
+    echo=settings.DEBUG,
+    pool_pre_ping=True
 )
 
 SessionLocal = sessionmaker(
@@ -17,9 +17,7 @@ SessionLocal = sessionmaker(
 
 
 def get_db():
-    """Provide a database session to API endpoints."""
     db = SessionLocal()
-
     try:
         yield db
     finally:

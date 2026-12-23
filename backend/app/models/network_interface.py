@@ -1,4 +1,4 @@
-from sqlalchemy import ForeignKey, Integer, String
+from sqlalchemy import ForeignKey, Integer, String,Index
 from sqlalchemy.dialects.postgresql import INET, MACADDR
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -7,6 +7,9 @@ from app.models.base import Base
 
 class NetworkInterface(Base):
     __tablename__ = "network_interfaces"
+    __table_args__ = (
+    Index("idx_network_interfaces_device", "device_id"),
+)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     device_id: Mapped[int] = mapped_column(

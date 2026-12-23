@@ -7,6 +7,7 @@ from app.models.device_current_status import DeviceCurrentStatus
 from app.models.incident import Incident
 from app.models.ripe import RipeMeasurement, RipeProbe, RipePingResult
 from app.models.dataset import DatasetImport,CicFlowRecord
+from app.models.users import User
 __all__ = [
            "Base", 
            "Location",
@@ -20,5 +21,6 @@ __all__ = [
            "RipePingResult",
            "DatasetImport",
            "CicFlowRecord",
+              "User"
 
            ]

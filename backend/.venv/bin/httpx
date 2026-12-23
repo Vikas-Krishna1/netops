@@ -1,4 +1,4 @@
-#!/Users/vikaskrishna/Desktop/Projects/netops/backend/.venv/bin/python
+#!/Users/vikaskrishna/Desktop/Projects/netops/backend/.venv/bin/python3.12
 import sys
 from httpx import main
 if __name__ == '__main__':
