@@ -33,6 +33,7 @@ class Device(Base):
         String(100),
         nullable=True
     )
+    ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
     incidents = relationship(
     "Incident",
     secondary="incident_devices",

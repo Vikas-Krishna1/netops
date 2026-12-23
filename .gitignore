@@ -1,3 +1,10 @@
 .env
 .env.*
 !.env.example
+# Python bytecode and local tooling
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+node_modules/
+dist/

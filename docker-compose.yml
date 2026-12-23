@@ -1,0 +1,47 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: netops
+      POSTGRES_PASSWORD: netops
+      POSTGRES_DB: netops
+    volumes:
+      - netops_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U netops"]
+      interval: 3s
+      retries: 20
+  api:
+    build: ./backend
+    environment: &backend_env
+      APP_ENV: development
+      DATABASE_URL: postgresql+psycopg://netops:netops@db:5432/netops
+      MIGRATION_DATABASE_URL: postgresql+psycopg://netops:netops@db:5432/netops
+      JWT_SECRET_KEY: local-development-only-change-before-deployment
+      NETOPS_DEMO_MODE: "true"
+      NETOPS_SIMULATE_CHECKS: "true"
+      MONITOR_INTERVAL_SECONDS: "30"
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["sh", "-c", "alembic upgrade head && python -m scripts.seed_demo && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+    ports:
+      - "127.0.0.1:8000:8000"
+  monitor:
+    build: ./backend
+    environment: *backend_env
+    depends_on:
+      api:
+        condition: service_started
+    command: ["python", "-m", "app.monitoring.worker"]
+    restart: unless-stopped
+  web:
+    build: ./frontend
+    environment:
+      API_PROXY_TARGET: http://api:8000
+    ports:
+      - "127.0.0.1:5173:5173"
+    depends_on:
+      - api
+volumes:
+  netops_data:

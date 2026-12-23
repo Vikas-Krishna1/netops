@@ -596,3 +596,7 @@ netops/
 ```
 
 *Note: The repository structure and feature descriptions will evolve as development progresses. This document distinguishes planned functionality from completed implementation.*
+
+## Operations guide
+
+See [the operations guide](docs/operations-guide.md) for setup, monitoring behavior and a walkthrough of the code.

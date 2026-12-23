@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-DeviceStatusLiteral = Literal["online", "offline", "unknown"]
+DeviceStatusLiteral = Literal["online", "offline", "unreachable", "unknown", "monitoring_error"]
 
 
 class MonitoringCheckCreate(BaseModel):
@@ -12,6 +12,7 @@ class MonitoringCheckCreate(BaseModel):
     packets_sent: int = Field(..., ge=0)
     packets_received: int = Field(..., ge=0)
     avg_rtt_ms: Decimal | None = Field(default=None, ge=0)
+    error: str | None = Field(default=None, max_length=255)
     measured_at: datetime | None = Field(default=None)
 
     @model_validator(mode="after")

@@ -1068,6 +1068,7 @@ def submit_monitoring_check(
         or utc_now_naive()
     )
 
+    normalized_status = "unreachable" if check.status == "offline" else check.status
     current_status = db.get(
         DeviceCurrentStatus,
         check.device_id,
@@ -1080,6 +1081,8 @@ def submit_monitoring_check(
         packets_sent=check.packets_sent,
         packets_received=check.packets_received,
         avg_rtt_ms=check.avg_rtt_ms,
+        check_status=normalized_status,
+        error=check.error,
     )
 
     db.add(measurement)
@@ -1097,11 +1100,11 @@ def submit_monitoring_check(
             # First observation for this device: initialize current status row.
             current_status = DeviceCurrentStatus(
                 device_id=check.device_id,
-                status=check.status,
+                status=normalized_status,
                 last_checked=measured_at,
                 response_time_ms=check.avg_rtt_ms,
                 consecutive_failures=(
-                    1 if check.status == "offline" else 0
+                    1 if normalized_status == "unreachable" else 0
                 ),
             )
 
@@ -1109,19 +1112,21 @@ def submit_monitoring_check(
 
         else:
             # Advance status snapshot and streak counter.
-            current_status.status = check.status
+            current_status.status = normalized_status
             current_status.last_checked = measured_at
             current_status.response_time_ms = check.avg_rtt_ms
 
             if check.status == "online":
                 current_status.consecutive_failures = 0
 
-            elif check.status == "offline":
+            elif normalized_status == "unreachable":
                 current_status.consecutive_failures += 1
+            else:
+                current_status.consecutive_failures = 0
 
         # Open an incident once offline checks reach FAILURE_THRESHOLD, if none
         # is already open or actively being monitored for this device.
-        if check.status == "offline":
+        if normalized_status == "unreachable":
             if current_status.consecutive_failures >= FAILURE_THRESHOLD:
 
                 active_incident = db.scalar(
@@ -1841,3 +1846,6 @@ def import_ripe_measurement_data(
             status_code=500,
             detail="Unable to import RIPE measurement data.",
         )
+
+from app.api.operations import router as operations_router
+app.include_router(operations_router, prefix="/api/ops", tags=["Operations"])
