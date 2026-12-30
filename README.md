@@ -1,174 +1,112 @@
 # NetOps — IT Infrastructure & Network Operations Platform
 
-**A full-stack platform for centralized IT infrastructure visibility, network monitoring, and incident management.**
+A full-stack IT infrastructure and network operations project focused on device inventory, network monitoring, measurement ingestion, and incident management.
 
-> NetOps is an enterprise-inspired IT infrastructure and network operations platform designed to help IT teams manage devices, monitor network health, analyze performance measurements, and track operational incidents through a centralized interface.
+NetOps combines Python, FastAPI, SQLAlchemy, PostgreSQL, and a React/TypeScript frontend to explore how infrastructure data can be collected, validated, stored, and exposed through a structured API.
 
-**Project Status:** In Development  
-**Version:** 0.1.0  
-**Development Period:** December 2026 – January 2027  
-**Environment:** Simulated Enterprise Infrastructure
+**Project status:** Active development  
+**Backend version:** 0.2.0  
+**Environment:** Development and simulated infrastructure
 
----
+## Overview
 
-## 1. Project Overview
+Modern IT environments contain interconnected servers, workstations, routers, switches, and network appliances. Maintaining visibility into these systems requires more than a device inventory: administrators need structured information about connectivity, performance, operational state, and incidents.
 
-Modern IT environments consist of interconnected servers, workstations, routers, switches, and other network infrastructure. Maintaining visibility into these systems is essential for identifying operational problems, understanding network performance, and minimizing downtime.
+NetOps is being developed as a centralized platform for managing infrastructure records and working with network measurement data.
 
-NetOps aims to address this challenge by providing a centralized platform for managing IT assets, monitoring network conditions, collecting performance measurements, and tracking incidents.
+The backend provides REST API functionality for infrastructure entities, monitoring records, incidents, and external measurement datasets. The frontend is currently an initial React/Vite scaffold and remains under development.
 
-The platform combines networking concepts, backend development, relational database design, data processing, and frontend engineering into a single integrated application.
+## Core Capabilities
 
-Rather than functioning as a simple device inventory application, NetOps is being developed as a small-scale network operations platform that connects infrastructure information with monitoring data and operational workflows.
+### Infrastructure Management
 
-The initial environment will use simulated enterprise devices, supplemented by public network measurement and network traffic datasets.
+The backend includes API functionality for managing infrastructure information, including:
 
-## 2. Project Objectives
+- Devices
+- Locations
+- Network interfaces
+- Device attributes and relationships
+- Structured request validation
+- Database-backed record operations
 
-The primary objectives are to:
+### Network Monitoring
 
-- Develop a centralized inventory of enterprise IT infrastructure.
-- Monitor device reachability and network performance.
-- Collect and persist historical network measurements.
-- Identify potential infrastructure and connectivity issues.
-- Generate and manage operational incidents.
-- Provide an interactive dashboard for infrastructure visibility.
-- Apply relational database design and normalization principles.
-- Build a modular, maintainable full-stack application.
-- Explore real-world networking and network traffic datasets.
+NetOps includes data structures and API functionality for monitoring measurements and device status.
 
-## 3. Core Features
+Monitoring-related capabilities include:
 
-The following features define the intended platform.
+- Ping measurement ingestion.
+- Historical measurement retrieval.
+- Current device status records.
+- Consecutive-failure threshold logic.
+- Separation of measurement data from device inventory.
+- Operational status and incident tracking.
 
-### 3.1 Device Inventory Management
+The current backend defines a three-consecutive-failure threshold for opening a monitoring-related incident.
 
-Maintain a centralized inventory of infrastructure assets.
+### Incident Management
 
-Planned capabilities:
+The incident API supports structured operational records.
 
-- Register and manage devices.
-- Store device names, IP addresses, types, operating systems, and locations.
-- Retrieve individual device information.
-- Update and remove device records.
-- Associate devices with monitoring information and incidents.
+Implemented API operations include:
 
-Example device categories:
+- Creating incidents.
+- Retrieving incident records.
+- Filtering by status and severity.
+- Updating incident information.
+- Deleting incident records.
+- Associating incidents with affected devices.
+- Validating incident timestamp relationships.
 
-- Servers
-- Workstations
-- Routers
-- Switches
-- Network appliances
+Supported incident status values include:
 
-### 3.2 Network Monitoring
+- `open`
+- `monitoring`
+- `resolved`
 
-Monitor network reachability and basic performance.
+Severity values include:
 
-Planned capabilities:
+- `low`
+- `medium`
+- `high`
+- `critical`
 
-- Perform ICMP reachability checks where supported.
-- Record response times (RTT).
-- Calculate packet loss.
-- Track monitoring timestamps.
-- Maintain historical measurement records.
-- Identify repeated unsuccessful checks.
-- Distinguish between unreachable devices and monitoring execution errors.
+### RIPE Atlas Integration
 
-Initial monitoring policy:
+NetOps includes API functionality for importing and querying RIPE Atlas measurement information.
 
-- Target monitoring interval: 30 seconds.
-- Initial unreachable threshold: 3 consecutive unsuccessful checks.
-- Initial detection window: approximately 90 seconds.
+The integration supports:
 
-These values are configurable design assumptions, not universal networking standards.
+- Measurement metadata.
+- Probe records.
+- Ping result records.
+- Round-trip-time fields.
+- Packet counts.
+- Batch measurement imports.
+- Duplicate-record validation.
+- Database-backed retrieval.
 
-### 3.3 Infrastructure Status
+Official resource: [RIPE Atlas](https://atlas.ripe.net/)
 
-Provide visibility into the operational state of registered devices.
+### Network Dataset Processing
 
-Planned status categories:
+The project also explores importing and processing network datasets.
 
-- Online
-- Unreachable
-- Unknown
-- Monitoring Error
+A planned analytical source is CIC-IDS2017, a publicly available network intrusion detection dataset.
 
-Device identity and live operational status will be modeled separately to avoid mixing relatively static inventory information with frequently changing monitoring results.
+Potential applications include:
 
-### 3.4 Incident Management
+- CSV ingestion.
+- Data validation and cleaning.
+- Network flow analysis.
+- Structured dataset storage.
+- Traffic feature exploration.
 
-Identify and track potential operational problems.
+Official resource: [CIC-IDS2017](https://www.unb.ca/cic/datasets/ids-2017.html)
 
-Planned capabilities:
+Dataset analysis is distinct from live infrastructure monitoring; importing a dataset does not mean the application is detecting live network attacks.
 
-- Generate incidents from monitoring conditions.
-- Associate incidents with affected devices.
-- Record incident severity and type.
-- Track detection and recovery timestamps.
-- Assign incidents to technicians.
-- Maintain incident status and resolution history.
-
-Proposed incident lifecycle:
-
-`Open → Recovered / Monitoring → Resolved`
-
-An automatic recovery does not necessarily close an incident. Final resolution remains an operational decision.
-
-### 3.5 Monitoring Dashboard
-
-Develop a centralized interface for viewing infrastructure conditions.
-
-Planned dashboard components:
-
-- Total registered devices.
-- Online and unreachable device counts.
-- Infrastructure health overview.
-- Network performance measurements.
-- Historical monitoring information.
-- Active and resolved incidents.
-- Device inventory and individual device details.
-
----
-
-## 4. Technology Stack
-
-The application is designed around a modern full-stack architecture.
-
-| Layer | Technology | Purpose |
-|---|---|---|
-| Frontend | React | User interface |
-| Language | TypeScript | Frontend type safety |
-| Frontend tooling | Vite | Development and build tooling |
-| Backend | Python | Application and monitoring logic |
-| API framework | FastAPI | REST API development |
-| Validation | Pydantic | Request and data validation |
-| Database | PostgreSQL | Persistent relational storage |
-| ORM | SQLAlchemy | Database interaction |
-| Migrations | Alembic | Database schema versioning |
-| Containerization | Docker | Consistent application environments |
-| Testing | Pytest | Backend testing |
-| Version Control | Git | Source control |
-| Repository Hosting | GitHub | Project management and collaboration |
-
-### Supporting technologies and future exploration
-
-- Linux system administration
-- ICMP and network diagnostics
-- SNMP for infrastructure monitoring
-- Prometheus and Grafana
-- Authentication and role-based access control
-- Network traffic analysis using Python and pandas
-
-These are potential extensions and are not all part of the initial implementation.
-
----
-
-## 5. System Architecture
-
-NetOps follows a modular architecture separating the user interface, application backend, monitoring functionality, and data storage.
-
-### High-Level Architecture
+## System Architecture
 
 ```text
                  IT ADMINISTRATOR
@@ -177,6 +115,7 @@ NetOps follows a modular architecture separating the user interface, application
               +-------------------+
               |   React Frontend  |
               |   TypeScript      |
+              |   Vite            |
               +-------------------+
                         |
                    HTTP / REST
@@ -187,387 +126,57 @@ NetOps follows a modular architecture separating the user interface, application
               |    Backend API    |
               +-------------------+
                         |
-            +-----------+-----------+
-            |           |           |
-            v           v           v
-       Inventory   Monitoring   Incident
-        Services    Services    Services
-            |           |           |
-            +-----------+-----------+
+       +----------------+----------------+
+       |                |                |
+       v                v                v
+  Inventory        Monitoring        Incidents
+  Management        Services         Management
+       |                |                |
+       +----------------+----------------+
                         |
                         v
               +-------------------+
-              |    PostgreSQL     |
-              |                   |
-              | Devices           |
-              | Measurements      |
-              | Incidents         |
-              | Users (Future)    |
-              +-------------------+
-
-                        ^
-                        |
-              +-------------------+
-              | Monitoring Engine |
-              |                   |
-              | Reachability      |
-              | RTT Measurements  |
-              | Packet Loss       |
-              | Status Detection  |
+              |   SQLAlchemy      |
+              |   ORM             |
               +-------------------+
                         |
                         v
-              Simulated Infrastructure
+              +-------------------+
+              |   PostgreSQL      |
+              +-------------------+
+
+       External / Analytical Data Sources
+                        |
+             +----------+----------+
+             |                     |
+             v                     v
+         RIPE Atlas            Network Datasets
 ```
 
-The monitoring engine is logically separate from the API layer, even if initially implemented within the same Python project.
-
-This separation allows monitoring functionality to evolve independently as the application grows.
-
-### Data Flow
-
-1. Infrastructure devices or simulated devices provide network measurement targets.
-2. The monitoring engine performs checks and collects results.
-3. Monitoring results are validated and processed.
-4. The backend applies monitoring and incident-management rules.
-5. Structured information is stored in PostgreSQL.
-6. The frontend retrieves information through REST API endpoints.
-7. Administrators use the dashboard to understand infrastructure conditions and operational incidents.
-
----
-
-## 6. Database Design
-
-The database will use a relational structure designed to preserve data integrity and reduce unnecessary duplication.
-
-### Planned Core Entities
-
-| Entity | Responsibility |
-|---|---|
-| Devices | Infrastructure asset information |
-| Measurements | Historical network monitoring results |
-| Incidents | Operational issues and their lifecycle |
-| Incident_Devices | Associates incidents with affected devices |
-| Users | Administrator and technician accounts (future) |
-
-### Initial Relationship Design
-
-- One device can have many measurements.
-- One incident can affect multiple devices.
-- One device can be associated with multiple incidents.
-- The Incident_Devices table represents the many-to-many relationship between incidents and devices.
-
-The database design will be developed using entity-relationship modeling, primary keys, foreign keys, normalization, and appropriate constraints.
-
-Historical measurements will be stored as individual records rather than repeatedly overwriting a device's previous measurements.
-
----
-
-## 7. Data Sources and Dataset Integration
-
-NetOps will combine simulated enterprise infrastructure with selected public datasets for networking and data engineering exploration.
-
-### 7.1 RIPE Atlas
-
-RIPE Atlas provides real-world Internet measurements collected by a global network of measurement probes.
-
-Potential applications:
-
-- Understanding ICMP ping measurements.
-- Analyzing round-trip time.
-- Calculating packet loss.
-- Exploring measurement timestamps.
-- Handling missing responses and measurement errors.
-- Learning how network observations are structured.
-
-RIPE Atlas data will primarily support networking education and measurement analysis.
-
-Official resource: https://atlas.ripe.net/
-
-### 7.2 CIC-IDS2017
-
-CIC-IDS2017 is a publicly available network intrusion detection dataset containing labeled network traffic observations.
-
-Potential applications:
-
-- CSV ingestion and data cleaning.
-- Feature exploration.
-- Network flow analysis.
-- Traffic classification.
-- Understanding benign and malicious traffic labels.
-- Developing data processing and validation workflows.
-
-The dataset provides an opportunity to explore network security and analytical processing separately from the operational monitoring system.
-
-Official resource: https://www.unb.ca/cic/datasets/ids-2017.html
-
-### 7.3 Simulated Enterprise Infrastructure
-
-Because public measurement and traffic datasets do not provide a complete enterprise device inventory or operational incident history, NetOps will use simulated infrastructure records.
-
-The simulated environment will provide:
-
-- Device inventory.
-- Device locations and classifications.
-- Monitoring targets.
-- Simulated connectivity failures.
-- Performance observations.
-- Operational incidents and recovery scenarios.
-
-This makes it possible to test the complete application without requiring access to a real enterprise network.
-
----
-
-## 8. Data Engineering and Processing
-
-An important component of NetOps is learning how to transform raw information into reliable application data.
-
-The planned processing workflow is:
-
-```text
-       Raw Data Sources
-              |
-              v
-       Data Ingestion
-              |
-              v
-       Staging / Parsing
-              |
-              v
-       Validation and Cleaning
-              |
-         +----+----+
-         |         |
-         v         v
-    Valid Data   Quarantined Data
-         |         |
-         v         v
-     Database   Error Review
-         |
-         v
-    Application
-```
-
-Data processing principles:
-
-- Preserve original raw datasets.
-- Standardize inconsistent field names.
-- Validate data types and required fields.
-- Identify missing, invalid, or duplicate records.
-- Retain processing errors for investigation.
-- Avoid treating failed measurement execution as ordinary packet loss.
-- Maintain traceability between source observations and processed records.
-
-Python will be used for ingestion and processing, with pandas considered for analytical datasets.
-
----
-
-## 9. Development Roadmap
-
-The project will be developed incrementally, prioritizing a functional core system before advanced integrations.
-
-### Phase 1 — Foundation and API Development
-
-- Establish project structure.
-- Configure Python virtual environment.
-- Initialize FastAPI.
-- Create basic health endpoints.
-- Implement initial device inventory endpoints.
-- Learn request validation and REST API fundamentals.
-
-### Phase 2 — Database Integration
-
-- Design the database schema.
-- Create PostgreSQL tables.
-- Implement SQLAlchemy models.
-- Configure Alembic migrations.
-- Replace temporary in-memory storage with persistent database storage.
-- Implement database-backed device operations.
-
-### Phase 3 — Network Monitoring
-
-- Study ICMP and network reachability.
-- Build a basic monitoring engine.
-- Implement reachability checks.
-- Collect RTT and packet-loss measurements.
-- Persist historical results.
-- Implement basic monitoring status rules.
-
-### Phase 4 — Incident Management
-
-- Design incident data structures.
-- Implement incident-device relationships.
-- Generate incidents from monitoring conditions.
-- Track recovery and resolution.
-- Add incident history and filtering.
-
-### Phase 5 — Frontend Development
-
-- Build React application structure.
-- Implement device inventory interface.
-- Connect frontend to FastAPI.
-- Create infrastructure overview.
-- Display monitoring measurements.
-- Build incident management views.
-
-### Phase 6 — Testing and Deployment
-
-- Add backend automated tests.
-- Validate API behavior and error handling.
-- Test database relationships.
-- Configure Docker.
-- Prepare deployment environment.
-- Write project documentation.
-- Publish a demonstrable MVP.
-
-### Future Development
-
-Potential extensions include:
-
-- SNMP-based device monitoring.
-- Authentication and role-based access control.
-- Technician assignment and audit logs.
-- Prometheus and Grafana integration.
-- Advanced network analytics.
-- Security-event analysis.
-- More realistic simulated enterprise network topologies.
-
----
-
-## 10. Current Project Status
-
-**Current milestone: Initial Backend Development**
-
-Completed:
-
-- [x] Created the project directory structure.
-- [x] Initialized the React + TypeScript + Vite frontend.
-- [x] Configured the Python virtual environment.
-- [x] Installed initial backend dependencies.
-- [x] Created the initial FastAPI application.
-- [x] Established basic root and health endpoints.
-
-In progress:
-
-- [ ] Complete and verify device creation endpoint.
-- [ ] Implement device retrieval by ID.
-- [ ] Implement device updates and deletion.
-- [ ] Improve input validation.
-- [ ] Design relational database schema.
-- [ ] Integrate PostgreSQL.
-
-Not yet implemented:
-
-- Network monitoring engine.
-- Historical measurement storage.
-- Incident management.
-- React dashboard integration.
-- Docker deployment.
-- Production deployment.
-
----
-
-## 11. Learning Objectives
-
-NetOps is also a practical learning project intended to consolidate concepts from Information Systems coursework and independent technical development.
-
-The project provides hands-on experience with:
-
-**Networking and IT Infrastructure**
-- IP addressing and network protocols.
-- ICMP and connectivity testing.
-- Network performance measurements.
-- Device management and monitoring.
-- Infrastructure troubleshooting.
-
-**Database Systems**
-- Relational database design.
-- Entity-relationship diagrams.
-- Normalization.
-- SQL queries and constraints.
-- Primary and foreign keys.
-- Database migrations.
-
-**Backend Development**
-- Python application architecture.
-- REST APIs and HTTP.
-- Input validation.
-- Business logic.
-- Database integration.
-- Error handling and automated testing.
-
-**Frontend Development**
-- React components and state.
-- TypeScript interfaces.
-- API integration.
-- Dashboard design.
-- Data presentation.
-
-**Infrastructure and Deployment**
-- Linux fundamentals.
-- Environment configuration.
-- Docker and containers.
-- Version control.
-- Application deployment.
-
-**Data Engineering**
-- JSON and CSV processing.
-- Python data structures.
-- Data cleaning and validation.
-- ETL workflows.
-- Historical measurement analysis.
-
----
-
-## 12. Project Philosophy
-
-NetOps is being developed with an emphasis on understanding the engineering decisions behind the implementation.
-
-The development process prioritizes:
-
-1. Understanding the problem before writing code.
-2. Designing the system before implementing individual components.
-3. Learning the underlying concepts rather than blindly copying solutions.
-4. Building incrementally and testing each feature.
-5. Documenting technical decisions and trade-offs.
-6. Maintaining realistic scope and measurable progress.
-
-The objective is not simply to assemble a collection of technologies, but to understand how networking, databases, backend services, frontend applications, and infrastructure work together to form a functional IT operations platform.
-
----
-
-## 13. Intended Outcome
-
-The intended outcome is a functional, documented, and demonstrable IT infrastructure monitoring platform.
-
-By completing the initial release, NetOps should demonstrate the ability to:
-
-- Design and implement a full-stack application.
-- Model and manage relational data.
-- Develop backend APIs.
-- Process network measurements.
-- Monitor simulated infrastructure.
-- Track operational incidents.
-- Build an interactive frontend.
-- Test and deploy a software system.
-
-**NetOps — Connecting infrastructure visibility, network intelligence, and operational management.**
-
----
-
-## Project Structure
-
-Current planned repository structure:
+The backend is organized into separate application concerns, including API functionality, models, schemas, core configuration, and services.
+
+## Technology Stack
+
+| Layer | Technology | Purpose |
+|---|---|---|
+| Frontend | React | User interface |
+| Frontend language | TypeScript | Type-safe development |
+| Frontend tooling | Vite | Development and build tooling |
+| Backend | Python | Application logic |
+| API framework | FastAPI | REST API |
+| ORM | SQLAlchemy | Relational database interaction |
+| Database | PostgreSQL | Persistent data storage |
+| Migrations | Alembic | Database schema versioning |
+| Validation | Pydantic | Request and response validation |
+| Security | SlowAPI and application middleware | Rate limiting and security controls |
+| Testing | Pytest | Automated testing |
+| External measurements | RIPE Atlas | Network measurement data |
+| Version control | Git and GitHub | Source control |
+
+## Repository Structure
 
 ```text
 netops/
-│
-├── frontend/
-│   └── src/
-│       ├── components/
-│       ├── pages/
-│       ├── services/
-│       └── types/
 │
 ├── backend/
 │   ├── app/
@@ -576,23 +185,183 @@ netops/
 │   │   ├── models/
 │   │   ├── schemas/
 │   │   ├── services/
-│   │   ├── __init__.py
 │   │   └── main.py
 │   │
 │   ├── tests/
-│   ├── requirements.txt
-│   └── .venv/
+│   └── requirements.txt
 │
-├── database/
-│   └── init/
-│
-├── docs/
-│   ├── architecture.md
-│   ├── database-design.md
-│   └── development-plan.md
+├── frontend/
+│   ├── src/
+│   ├── public/
+│   ├── package.json
+│   └── index.html
 │
 ├── README.md
 └── .gitignore
 ```
 
-*Note: The repository structure and feature descriptions will evolve as development progresses. This document distinguishes planned functionality from completed implementation.*
+Directory contents may evolve as implementation continues.
+
+## Getting Started
+
+### Prerequisites
+
+- Python
+- Node.js and npm
+- PostgreSQL
+- Git
+
+### 1. Clone the Repository
+
+```bash
+git clone https://github.com/Vikas-Krishna1/netops.git
+cd netops
+```
+
+### 2. Set Up the Backend
+
+Create and activate a virtual environment:
+
+```bash
+cd backend
+python -m venv .venv
+```
+
+**macOS / Linux**
+
+```bash
+source .venv/bin/activate
+```
+
+**Windows**
+
+```powershell
+.venv\Scripts\Activate.ps1
+```
+
+Install the backend dependencies:
+
+```bash
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+Configure the PostgreSQL connection using the application's database configuration before starting the API. PostgreSQL must be running and the configured database must exist.
+
+### 3. Start the Backend
+
+From the `backend` directory:
+
+```bash
+uvicorn app.main:app --reload
+```
+
+The API should be available at:
+
+```text
+http://127.0.0.1:8000
+```
+
+Interactive API documentation:
+
+```text
+http://127.0.0.1:8000/docs
+```
+
+Alternative API documentation:
+
+```text
+http://127.0.0.1:8000/redoc
+```
+
+### 4. Set Up the Frontend
+
+Open another terminal:
+
+```bash
+cd netops/frontend
+npm install
+npm run dev
+```
+
+Vite's development server will display the local frontend address in the terminal.
+
+**Note:** The frontend is currently a starter scaffold. The full infrastructure dashboard and API-connected workflows are still under development.
+
+## API Overview
+
+The backend exposes API functionality across several areas.
+
+| Area | Example functionality |
+|---|---|
+| Authentication | Authentication routes under `/api/auth` |
+| Devices | Infrastructure device management |
+| Locations | Location records |
+| Network interfaces | Interface records |
+| Monitoring | Ping measurements and current status |
+| Incidents | Incident creation, retrieval, filtering, and updates |
+| RIPE Atlas | Measurement, probe, and ping-result operations |
+| Dataset processing | Network dataset import and record management |
+
+For the exact request schemas, parameters, and available routes, use the interactive API documentation at `/docs` after starting the backend.
+
+## Engineering Focus
+
+NetOps is intended to demonstrate practical engineering across several areas:
+
+**Networking and Infrastructure**
+- IP addressing and connectivity.
+- Network measurement concepts.
+- Device and interface management.
+- Monitoring and operational status.
+
+**Backend Engineering**
+- REST API design.
+- Request and response validation.
+- Application modularity.
+- Error handling.
+- Rate limiting and security middleware.
+
+**Database Engineering**
+- Relational data modeling.
+- SQLAlchemy ORM.
+- Database constraints and relationships.
+- Schema migrations.
+- Historical measurement storage.
+
+**Data Engineering**
+- External data ingestion.
+- Structured validation.
+- Duplicate detection.
+- Batch processing.
+- Network measurement analysis.
+
+## Development Roadmap
+
+- [x] Establish FastAPI backend.
+- [x] Implement infrastructure data models and schemas.
+- [x] Add device, location, and network-interface API functionality.
+- [x] Implement monitoring and incident API functionality.
+- [x] Add RIPE Atlas measurement import and retrieval functionality.
+- [x] Establish backend dependency management.
+- [ ] Complete and validate the React frontend.
+- [ ] Connect frontend workflows to backend endpoints.
+- [ ] Complete database deployment configuration.
+- [ ] Expand automated test coverage.
+- [ ] Add deployment documentation.
+- [ ] Publish an integrated end-to-end demonstration.
+
+## Current Scope and Limitations
+
+NetOps is an active development project.
+
+The backend contains implemented API functionality, but the repository should not yet be represented as a finished enterprise monitoring product.
+
+The current frontend is still a Vite starter application. The project also requires a correctly configured PostgreSQL environment before database-backed functionality can be demonstrated locally.
+
+The platform is being developed incrementally, with simulated infrastructure and imported measurement data used to support development and testing.
+
+## Author
+
+**Vikas Krishna**  
+GitHub: [Vikas-Krishna1](https://github.com/Vikas-Krishna1)
